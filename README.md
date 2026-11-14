@@ -124,6 +124,18 @@ or confirm model availability or quota.
 | `multigravity completion` | Set up shell tab-completion |
 | `multigravity help` | Show help |
 
+### Authentication diagnostics on Windows
+
+`multigravity doctor` shows the shared Windows login and the default CLI
+authentication mode, including isolation environment settings and an inherited
+`SSH_CONNECTION`. A per-launch `--isolated` flag overrides the default mode.
+
+These checks do not send a model request or measure quota or server capacity.
+For provider failures, keep the exact error message: a `429 RESOURCE_EXHAUSTED`
+alone does not establish that every account has exhausted its quota, and a
+`503` reporting no capacity can occur while quota remains. An already running
+app may also retain credentials loaded before the shared Windows login changed.
+
 ---
 
 ## Shared Profiles

@@ -1573,6 +1573,20 @@ function Invoke-DoctorCli {
         $warnings++
     }
 
+    $sharedCred = Get-GeminiCredential
+    $sharedEmail = Get-EmailFromCredential $sharedCred
+    $sharedLogin = if ($sharedEmail) { $sharedEmail } elseif ($sharedCred) { "(token present, unparsed)" } else { "(none / unavailable)" }
+    Write-Host "  [INFO] Shared Windows login: $sharedLogin"
+    $authMode = if ($env:MULTIGRAVITY_ISOLATED -eq "1" -or $env:MULTIGRAVITY_AUTH_MODE -eq "isolated") {
+        "profile-local file auth"
+    } else { "shared Windows keyring" }
+    Write-Host "  [INFO] Default CLI authentication: $authMode (--isolated overrides this per launch)"
+    if ($env:SSH_CONNECTION) {
+        Write-Host "  [INFO] Inherited SSH_CONNECTION is set; agy may bypass the shared Windows keyring."
+    }
+    Write-Host "  [INFO] Running applications may retain a different login loaded earlier."
+    Write-Host "  [INFO] These are local checks: no model requests or quota/capacity checks are made."
+
     # 2. Path Check
     $cmdObj = Get-Command multigravity -ErrorAction SilentlyContinue
     if ($cmdObj) {
@@ -1601,7 +1615,7 @@ function Invoke-DoctorCli {
     Write-Host ""
     if ($errors -eq 0) {
         if ($warnings -eq 0) {
-            Write-Host "Your environment looks perfect!"
+            Write-Host "Local environment checks passed."
         } else {
             Write-Host "Found $warnings warning(s). Multigravity should still work, but some features might be degraded."
         }

@@ -7,7 +7,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile($mgScript, [ref
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
 
 # Load only the diagnostic functions, without CLI dispatch or native credential access.
-foreach ($functionName in @("Get-EmailFromCredential", "Get-DesignatedAccount", "Invoke-AuthCmd", "Invoke-StatusProfiles")) {
+foreach ($functionName in @("Get-EmailFromCredential", "Get-DesignatedAccount", "Invoke-AuthCmd", "Invoke-StatusProfiles", "Invoke-DoctorCli")) {
     $definition = $ast.Find({ param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName
     }, $false)
@@ -18,6 +18,15 @@ $script:mockCred = '{"id_token_email":"alice@example.test"}'
 function Get-GeminiCredential { return $script:mockCred }
 function Get-Process { return $null }
 function Get-FolderSize { return "0 B" }
+function Get-Command { return [pscustomobject]@{ Source = "fixture-multigravity.ps1" } }
+
+$IDE_APP = $mgScript
+$APP = $mgScript
+$AGY_APP = $mgScript
+$previousEnvironment = @{}
+foreach ($name in @("MULTIGRAVITY_ISOLATED", "MULTIGRAVITY_AUTH_MODE", "SSH_CONNECTION")) {
+    $previousEnvironment[$name] = [System.Environment]::GetEnvironmentVariable($name, "Process")
+}
 
 $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
 $BASE = Join-Path $tempRoot ("multigravity-diagnostics-" + [guid]::NewGuid().ToString("N"))
@@ -61,7 +70,38 @@ try {
     [System.IO.File]::WriteAllText($accountFile, "bob@example.test")
     $output = Invoke-AuthCmd "status" @() 6>&1 | Out-String
     Assert-Diagnostic ($output -match "(?s)work\s+alice@example\.test\s+alice@example\.test\s+active\b" -and $output -notmatch "bob@example.test") "A matching saved vault is active even when its account cache is stale"
+
+    foreach ($name in $previousEnvironment.Keys) { Remove-Item "Env:\$name" -ErrorAction SilentlyContinue }
+    $output = Invoke-DoctorCli 6>&1 | Out-String
+    Assert-Diagnostic ($output -match "Shared Windows login: alice@example\.test") "Doctor identifies the shared Windows login"
+    Assert-Diagnostic ($output -match "Default CLI authentication: shared Windows keyring") "Doctor describes the default shared-keyring behavior"
+    Assert-Diagnostic ($output -match "no model requests" -and $output -notmatch "perfect") "Doctor does not claim local checks prove provider availability"
+
+    $env:MULTIGRAVITY_ISOLATED = "1"
+    $output = Invoke-DoctorCli 6>&1 | Out-String
+    Assert-Diagnostic ($output -match "Default CLI authentication: profile-local file auth") "Doctor respects MULTIGRAVITY_ISOLATED"
+    Remove-Item Env:\MULTIGRAVITY_ISOLATED
+    $env:MULTIGRAVITY_AUTH_MODE = "isolated"
+    $output = Invoke-DoctorCli 6>&1 | Out-String
+    Assert-Diagnostic ($output -match "Default CLI authentication: profile-local file auth") "Doctor respects MULTIGRAVITY_AUTH_MODE"
+    Remove-Item Env:\MULTIGRAVITY_AUTH_MODE
+
+    $env:SSH_CONNECTION = "127.0.0.1 0 127.0.0.1 0"
+    $output = Invoke-DoctorCli 6>&1 | Out-String
+    Assert-Diagnostic ($output -match "Inherited SSH_CONNECTION") "Doctor exposes inherited SSH authentication overrides"
+    Remove-Item Env:\SSH_CONNECTION
+
+    $script:mockCred = "private-malformed-credential"
+    $output = Invoke-DoctorCli 6>&1 | Out-String
+    Assert-Diagnostic ($output -match "Shared Windows login: .*unparsed" -and $output -notmatch "private-malformed-credential") "Doctor reports unidentifiable credentials without revealing them"
+    $script:mockCred = $null
+    $output = Invoke-DoctorCli 6>&1 | Out-String
+    Assert-Diagnostic ($output -match "Shared Windows login: .*none") "Doctor reports an empty keyring without inventing an account"
+    Assert-Diagnostic ([System.IO.File]::ReadAllText($vaultFile) -eq '{"id_token_email":"alice@example.test"}') "Doctor leaves profile credentials unchanged"
 } finally {
+    foreach ($name in $previousEnvironment.Keys) {
+        [System.Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], "Process")
+    }
     $resolved = [System.IO.Path]::GetFullPath($BASE)
     if (!$resolved.StartsWith((Join-Path $tempRoot "multigravity-diagnostics-"), [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "Refusing cleanup outside the diagnostic fixture directory: $resolved"
