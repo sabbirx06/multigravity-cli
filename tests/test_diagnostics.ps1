@@ -72,7 +72,11 @@ try {
     Assert-Diagnostic ($output -match "(?s)work\s+alice@example\.test\s+alice@example\.test\s+active\b" -and $output -notmatch "bob@example.test") "A matching saved vault is active even when its account cache is stale"
 
     foreach ($name in $previousEnvironment.Keys) { Remove-Item "Env:\$name" -ErrorAction SilentlyContinue }
+    $existingProbe = Join-Path $BASE ".write-test"
+    [System.IO.File]::WriteAllText($existingProbe, "existing user file")
     $output = Invoke-DoctorCli 6>&1 | Out-String
+    Assert-Diagnostic ((Test-Path -LiteralPath $existingProbe) -and [System.IO.File]::ReadAllText($existingProbe) -eq "existing user file") "Doctor preserves an existing .write-test file"
+    Assert-Diagnostic (@(Get-ChildItem -LiteralPath $BASE -Filter ".write-test-*").Count -eq 0) "Doctor cleans up its unique storage probe"
     Assert-Diagnostic ($output -match "Shared Windows login: alice@example\.test") "Doctor identifies the shared Windows login"
     Assert-Diagnostic ($output -match "Default CLI authentication: shared Windows keyring") "Doctor describes the default shared-keyring behavior"
     Assert-Diagnostic ($output -match "no model requests" -and $output -notmatch "perfect") "Doctor does not claim local checks prove provider availability"

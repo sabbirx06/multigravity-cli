@@ -1600,9 +1600,9 @@ function Invoke-DoctorCli {
     if (Test-Path $BASE) {
         # Check writability
         try {
-            $testFile = Join-Path $BASE ".write-test"
-            New-Item -ItemType File -Path $testFile -Force -ErrorAction Stop | Out-Null
-            Remove-Item $testFile -Force
+            $testFile = Join-Path $BASE (".write-test-" + [guid]::NewGuid().ToString("N"))
+            New-Item -ItemType File -Path $testFile -ErrorAction Stop | Out-Null
+            Remove-Item -LiteralPath $testFile -Force -ErrorAction Stop
             Write-Host "  [OK] Profile storage: $BASE (writable)"
         } catch {
             Write-Host "  [FAIL] Profile storage: $BASE (NOT writable)"
