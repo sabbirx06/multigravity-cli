@@ -424,7 +424,8 @@ function Write-AtomicFile {
     $bakFile  = Join-Path $dir (".bak_" + $fileName + "_" + $guid)
 
     try {
-        [System.IO.File]::WriteAllText($tempFile, $content, [System.Text.Encoding]::UTF8)
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($tempFile, $content, $utf8NoBom)
         if ([System.IO.File]::Exists($fullTarget)) {
             # Win32 ReplaceFile replaces target with tempFile atomically
             [System.IO.File]::Replace($tempFile, $fullTarget, $bakFile)
@@ -765,7 +766,7 @@ function Prepare-ProfileVault {
     $currentSys = Get-GeminiCredential
     if (![string]::IsNullOrEmpty($currentSys)) {
         if (!(Test-Path $sysVaultFile)) {
-            Set-Content -Path $sysVaultFile -Value $currentSys -NoNewline -Encoding UTF8 -Force
+            Write-AtomicFile $sysVaultFile $currentSys
         }
     }
 
@@ -775,7 +776,7 @@ function Prepare-ProfileVault {
             Set-GeminiCredential $saved | Out-Null
             $email = Get-EmailFromCredential $saved
             if (![string]::IsNullOrEmpty($email)) {
-                Set-Content -Path "$profileDir\.account" -Value $email -NoNewline -Encoding UTF8 -Force
+                Write-AtomicFile "$profileDir\.account" $email
                 Write-Host "  [auth] Restored session for profile '$profileName' ($email)" -ForegroundColor Cyan
             } else {
                 Write-Host "  [auth] Restored session for profile '$profileName'" -ForegroundColor Cyan
@@ -1626,7 +1627,8 @@ function Invoke-UpdateCli {
     Write-Host "Updating multigravity from $script_url ..."
     try {
         $result = Invoke-WebRequest -Uri $script_url -UseBasicParsing -ErrorAction Stop
-        [System.IO.File]::WriteAllText($target, $result.Content, [System.Text.Encoding]::UTF8)
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($target, $result.Content, $utf8NoBom)
         Write-Host "Successfully updated multigravity!"
     } catch {
         Write-Error "Error: failed to download update: $_"

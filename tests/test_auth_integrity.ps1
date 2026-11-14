@@ -43,7 +43,7 @@ Set-Content -Path "$cliDir\jetski-standalone-oauth-token" -Value $origVaultConte
 Set-Content -Path "$cliDir\antigravity-oauth-token" -Value $origVaultContent -NoNewline -Encoding UTF8
 
 $passCount = 0
-$totalCount = 20
+$totalCount = 21
 
 # -------------------------------------------------------------
 # TEST 1: Mismatched Identity Guard
@@ -611,6 +611,26 @@ if ($loadedEmail -eq $regTestEmail -and $mapJsonValid) {
     Write-Host "  [FAIL] Registry map corrupted: loaded='$loadedEmail', validJson=$mapJsonValid" -ForegroundColor Red
 }
 Remove-DesignatedAccount $regTestProf
+
+# -------------------------------------------------------------
+# TEST 21: UTF-8 Without BOM Invariant on Atomic Writes
+# -------------------------------------------------------------
+Write-Host "`n[TEST 21] UTF-8 Without BOM Invariant on Atomic Writes:"
+$bomTestFile = "$testDir\bom_test.json"
+$sampleJson = '{"test":true,"user":"dev@example.com"}'
+Write-AtomicFile $bomTestFile $sampleJson
+
+$bytes = [System.IO.File]::ReadAllBytes($bomTestFile)
+$hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191)
+$firstCharMatches = ($bytes.Length -gt 0 -and [char]$bytes[0] -eq '{')
+
+if (!$hasBom -and $firstCharMatches) {
+    Write-Host "  [PASS] Atomic writes strictly produce clean UTF-8 without BOM (Go json.Unmarshal compatible)!" -ForegroundColor Green
+    $passCount++
+} else {
+    Write-Host "  [FAIL] Atomic write produced file with UTF-8 BOM or invalid first byte: $($bytes[0..2] -join ',')" -ForegroundColor Red
+}
+if (Test-Path $bomTestFile) { Remove-Item $bomTestFile -Force }
 
 # -------------------------------------------------------------
 # CLEANUP SANDBOX PROFILE
