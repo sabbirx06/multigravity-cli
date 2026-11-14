@@ -885,7 +885,6 @@ function Invoke-AuthCmd {
                 $profiles = Get-ChildItem -Directory -Path $BASE | Where-Object { $_.PSIsContainer -and $_.Name -ne ".templates" }
                 foreach ($p in $profiles) {
                     $vaultFile = Join-Path $p.FullName ".auth_vault"
-                    $accountFile = Join-Path $p.FullName ".account"
                     $designated = Get-DesignatedAccount $p.Name
 
                     # Check for conflict between local marker and central registry
@@ -909,10 +908,8 @@ function Invoke-AuthCmd {
                     }
 
                     $email = "-"
-                    if (Test-Path $accountFile) {
-                        $email = (Get-Content $accountFile -Raw).Trim()
-                    } elseif (Test-Path $vaultFile) {
-                        $vData = Get-Content $vaultFile -Raw -Encoding UTF8
+                    if (Test-Path $vaultFile) {
+                        $vData = Get-Content $vaultFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
                         $parsed = Get-EmailFromCredential $vData
                         if ($parsed) { $email = $parsed }
                     }
@@ -921,13 +918,15 @@ function Invoke-AuthCmd {
                     $mismatch = ($designated -ne "-" -and $email -ne "-" -and $designated.Trim().ToLowerInvariant() -ne $email.Trim().ToLowerInvariant())
                     if ($isConflict) {
                         $status = "CONFLICT!"
+                    } elseif ($status -eq "saved" -and $email -eq "-") {
+                        $status = "UNPARSED!"
                     } elseif ($mismatch) {
                         $status = "MISMATCH!"
                     } elseif ($email -ne "-" -and $email -eq $activeEmail) {
                         $status = "active"
                     }
 
-                    if ($isConflict -or $mismatch) {
+                    if ($isConflict -or $mismatch -or $status -eq "UNPARSED!") {
                         Write-Host ("{0,-15} {1,-34} {2,-34} " -f $p.Name, $designated, $email) -NoNewline
                         Write-Host $status -ForegroundColor Red
                     } elseif ($status -eq "active") {
@@ -1731,11 +1730,9 @@ function Invoke-StatusProfiles {
         $lastUsed = $d.LastWriteTime.ToString("yyyy-MM-dd HH:mm")
         $size     = Get-FolderSize $d.FullName
         $account  = "-"
-        $accFile  = Join-Path $d.FullName ".account"
-        if (Test-Path $accFile) {
-            $account = (Get-Content $accFile -Raw).Trim()
-        } elseif (Test-Path (Join-Path $d.FullName ".auth_vault")) {
-            $parsed = Get-EmailFromCredential (Get-Content (Join-Path $d.FullName ".auth_vault") -Raw -Encoding UTF8)
+        $vaultFile = Join-Path $d.FullName ".auth_vault"
+        if (Test-Path $vaultFile) {
+            $parsed = Get-EmailFromCredential (Get-Content $vaultFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
             if ($parsed) { $account = $parsed }
         }
         if ($account.Length -gt 25) { $account = $account.Substring(0, 22) + "..." }

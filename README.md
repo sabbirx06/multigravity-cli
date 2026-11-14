@@ -101,6 +101,12 @@ Each profile gets an automatic clickable launcher:
 | `multigravity auth load <name>` | Activate a profile's vault session into the system keyring |
 | `multigravity auth clear <name>` | Clear a profile's saved authentication vault |
 
+Account columns in `auth status` and `status` are read from the saved `.auth_vault`,
+not the cached `.account` file. `UNPARSED!` means the vault could not be read or its
+account could not be identified. `active` means the saved account matches the
+shared Windows login; it does not verify the account of an already running app
+or confirm model availability or quota.
+
 ### Backup & Transfer
 
 | Command | Description |
