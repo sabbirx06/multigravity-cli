@@ -80,7 +80,7 @@ Each profile gets an automatic clickable launcher:
 | `multigravity <name> --cli [args]` | Alias to launch agy CLI in terminal |
 | `multigravity list` | List all profiles |
 | `multigravity status` | Show running state, type, last used, and size per profile |
-| `multigravity clone <src> <dest>` | Copy an existing profile |
+| `multigravity clone <src> <dest>` | Copy an existing profile's settings and extensions (the copy starts signed out) |
 | `multigravity rename <old> <new>` | Rename a profile |
 | `multigravity delete <name>` | Delete a profile and all its data |
 
@@ -111,7 +111,7 @@ or confirm model availability or quota.
 
 | Command | Description |
 |---------|-------------|
-| `multigravity export <name> [path]` | Archive a profile to `.tar.gz` (`.zip` on Windows) |
+| `multigravity export <name> [path]` | Archive a profile to `.tar.gz` (`.zip` on Windows); the archive includes its saved login, so keep it private |
 | `multigravity import <archive> [name]` | Restore a profile from an archive |
 
 ### Utilities
@@ -152,7 +152,7 @@ multigravity new client-x --shared
 
 ## Templates
 
-Save a configured profile as a template, then spin up new profiles from it instantly:
+Save a configured profile as a template, then spin up new profiles from it instantly. Templates keep settings and extensions but never the saved login, so each new profile signs in on its own:
 
 ```bash
 # Save your ideal setup as a template

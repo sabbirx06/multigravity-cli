@@ -122,6 +122,17 @@ function Test-SharedProfile {
     return Test-Path "$BASE\$name\.shared"
 }
 
+# A profile's own login. Copies (clone, template) must not inherit it, or two
+# profiles end up bound to one account and the cross-profile guard breaks.
+function Remove-ProfileAuthFiles {
+    param($dir)
+    foreach ($rel in @(".auth_vault", ".account", ".designated_account", ".auth_txn_backup",
+                       ".gemini\antigravity-cli\antigravity-oauth-token",
+                       ".gemini\antigravity-cli\jetski-standalone-oauth-token")) {
+        Remove-Item -LiteralPath (Join-Path $dir $rel) -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 if (-not ([System.Management.Automation.PSTypeName]'Multigravity.CredHelper').Type) {
     $credHelperSrc = @'
 using System;
@@ -1422,6 +1433,7 @@ function Invoke-NewProfile {
         }
         Write-Host "Creating profile '$name' from template '$fromTpl'..."
         Copy-Item -Path $tplPath -Destination $profileDir -Recurse
+        Remove-ProfileAuthFiles $profileDir  # templates saved by older versions still carry a login
     } elseif ($shared) {
         Invoke-CreateSharedProfile $name
     } else {
@@ -1446,6 +1458,7 @@ function Invoke-DeleteProfile {
     if ($confirm -match "^[Yy]$") {
         try {
             Remove-Item -Recurse -Force $PROFILE_DIR -ErrorAction Stop
+            Remove-DesignatedAccount $PROFILE
             
             $SHORTCUT_PATH = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Multigravity $PROFILE.lnk"
             if (Test-Path $SHORTCUT_PATH) {
@@ -1480,7 +1493,13 @@ function Invoke-RenameProfile {
         exit 1
     }
 
+    $designated = Get-DesignatedAccount $OLD
     Rename-Item -Path $OLD_DIR -NewName $NEW
+    # Move the central registry entry with the profile (a conflict is left for the user to resolve).
+    if ($designated -and $designated -notlike "__CONFLICT__*") {
+        Remove-DesignatedAccount $OLD
+        Set-DesignatedAccount $NEW $designated
+    }
 
     $OLD_SHORTCUT = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Multigravity $OLD.lnk"
     if (Test-Path $OLD_SHORTCUT) {
@@ -1510,6 +1529,8 @@ function Invoke-CloneProfile {
 
     Write-Host "Cloning profile '$SRC' to '$DEST'..."
     Copy-Item -Path $SRC_DIR -Destination $DEST_DIR -Recurse
+    Remove-ProfileAuthFiles $DEST_DIR
+    Write-Host "Note: '$DEST' starts signed out; sign in on its first launch."
     Invoke-CreateShortcut $DEST
 
     Write-Host "Successfully cloned '$SRC' to '$DEST'"
@@ -1697,6 +1718,7 @@ function Invoke-TemplateCmd {
             Copy-Item -Path $srcDir -Destination $tplPath -Recurse
             $marker = "$tplPath\.shared"
             if (Test-Path $marker) { Remove-Item $marker -Force }
+            Remove-ProfileAuthFiles $tplPath
             Write-Host "Saved template '$b'"
         }
         "list" {
@@ -1778,6 +1800,9 @@ function Invoke-ExportProfile {
     Write-Host "Exporting '$name' to $outPath ..."
     Compress-Archive -Path $profileDir -DestinationPath $outPath -Force
     Write-Host "Done."
+    if (Test-Path "$profileDir\.auth_vault") {
+        Write-Warning "The archive contains this profile's saved login tokens. Keep it private."
+    }
 }
 
 function Invoke-ImportProfile {

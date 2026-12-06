@@ -56,6 +56,39 @@ foreach (`$launcher in 'Invoke-LaunchIde', 'Invoke-LaunchApp') {
     foreach ($launcher in "Invoke-LaunchIde", "Invoke-LaunchApp") {
         Assert-Check ($out -match "$launcher spawned=True restored=True") "$launcher spawns with the profile environment and restores the caller's"
     }
+
+    # Copies of a profile must not inherit its login; rename/delete keep the registry in step.
+    $realAppData = $env:APPDATA
+    $env:APPDATA = "$testHome\appdata"  # keep test shortcuts out of the real Start Menu
+    New-Item -ItemType Directory -Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Force | Out-Null
+    $authFiles = @(".auth_vault", ".account", ".designated_account",
+                   ".gemini\antigravity-cli\antigravity-oauth-token", ".gemini\antigravity-cli\jetski-standalone-oauth-token")
+    function Test-HasAnyAuth($dir) { @($authFiles | Where-Object { Test-Path (Join-Path $dir $_) }).Count -gt 0 }
+    function Get-Registry { Get-Content "$testHome\.profile_mappings.json" -Raw | ConvertFrom-Json }
+
+    New-Item -ItemType Directory -Path "$testHome\src\.gemini\antigravity-cli" -Force | Out-Null
+    foreach ($f in $authFiles) { Set-Content -Path "$testHome\src\$f" -Value '{"id_token_email":"src@example.test"}' -NoNewline }
+    Set-Content -Path "$testHome\src\settings-marker" -Value "keep"
+    Invoke-Mg auth bind src src@example.test | Out-Null
+
+    Invoke-Mg template save src tpl | Out-Null
+    Assert-Check (!(Test-HasAnyAuth "$testHome\.templates\tpl") -and (Test-Path "$testHome\.templates\tpl\settings-marker")) "template save keeps settings but drops the login"
+
+    Copy-Item "$testHome\src\.auth_vault" "$testHome\.templates\tpl\.auth_vault"  # template from an older version
+    Invoke-Mg new fromtpl --from tpl | Out-Null
+    Assert-Check ((Test-Path "$testHome\fromtpl\settings-marker") -and !(Test-HasAnyAuth "$testHome\fromtpl")) "new --from drops a login left in an old template"
+
+    Invoke-Mg clone src copy | Out-Null
+    Assert-Check ((Test-Path "$testHome\copy\settings-marker") -and !(Test-HasAnyAuth "$testHome\copy") -and !(Get-Registry).PSObject.Properties["copy"]) "clone copies settings but starts signed out and unbound"
+
+    Invoke-Mg rename src moved | Out-Null
+    $reg = Get-Registry
+    Assert-Check (!$reg.PSObject.Properties["src"] -and $reg.moved -eq "src@example.test") "rename moves the central registry entry"
+
+    Invoke-Mg auth bind copy copy@example.test | Out-Null
+    "y" | & $psExe -NoProfile -File $mgScript delete copy 2>&1 | Out-Null
+    Assert-Check (!(Test-Path "$testHome\copy") -and !(Get-Registry).PSObject.Properties["copy"]) "delete removes the central registry entry"
+    $env:APPDATA = $realAppData
 }
 finally {
     Remove-Item -Path $testHome -Recurse -Force -ErrorAction SilentlyContinue
