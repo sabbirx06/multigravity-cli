@@ -3,19 +3,11 @@
 Run multiple Antigravity IDE profiles at the same time.
 #>
 
-param (
-    [Parameter(Position = 0, Mandatory = $false)]
-    [string]$cmd,
-    
-    [Parameter(Position = 1, Mandatory = $false)]
-    [string]$arg1,
-
-    [Parameter(Position = 2, Mandatory = $false)]
-    [string]$arg2,
-
-    [Parameter(ValueFromRemainingArguments = $true)]
-    [string[]]$ForwardArgs
-)
+# No param() block: named parameters would capture forwarded flags (agy -c, auth save -f).
+$cmd         = [string]$args[0]
+$arg1        = [string]$args[1]
+$arg2        = [string]$args[2]
+$ForwardArgs = [string[]]@($args | Select-Object -Skip 3)
 
 $BASE = if ($env:MULTIGRAVITY_HOME) { $env:MULTIGRAVITY_HOME } else { "$env:USERPROFILE\AntigravityProfiles" }
 
