@@ -214,7 +214,8 @@ namespace Multigravity {
     Add-Type -TypeDefinition $credHelperSrc -ErrorAction SilentlyContinue
 }
 
-$GEMINI_CRED_TARGET = "gemini:antigravity"
+# Tests point this at a throwaway entry so they never touch the real login.
+$GEMINI_CRED_TARGET = if ($env:MULTIGRAVITY_TEST_CRED_TARGET) { $env:MULTIGRAVITY_TEST_CRED_TARGET } else { "gemini:antigravity" }
 $GEMINI_CRED_USER   = "antigravity"
 
 function Get-GeminiCredential {

@@ -9,6 +9,12 @@ if (!(Test-Path $mgScript)) {
     throw "multigravity.ps1 not found at: $mgScript"
 }
 
+# Sandbox: never touch the real profile store or its central registry.
+$testHome = Join-Path ([System.IO.Path]::GetTempPath()) "multigravity_phase_b_test_$(Get-Random)"
+New-Item -ItemType Directory -Path $testHome -Force | Out-Null
+$env:MULTIGRAVITY_HOME = $testHome
+$env:MULTIGRAVITY_TEST_CRED_TARGET = "multigravity-test:phase-b-$(Get-Random)"
+
 . $mgScript
 
 Write-Host "=================================================" -ForegroundColor Cyan
@@ -650,6 +656,8 @@ if (Test-Path $centralMap) {
         $newMap | ConvertTo-Json -Depth 5 | Set-Content -Path $centralMap -Encoding UTF8 -Force
     }
 }
+
+Remove-Item -Path $testHome -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host "`n=================================================" -ForegroundColor Cyan
 Write-Host "  RESULTS: $passCount / $totalCount TESTS PASSED " -ForegroundColor Green

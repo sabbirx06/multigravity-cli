@@ -15,6 +15,8 @@ Write-Host "=================================================" -ForegroundColor 
 $TEST_BASE = "$env:TEMP\multigravity_phase_c_test_$(Get-Random)"
 $env:MULTIGRAVITY_HOME = $TEST_BASE
 $BASE = $TEST_BASE
+# Throwaway credential entry: child processes inherit it, so the real login is never written.
+$env:MULTIGRAVITY_TEST_CRED_TARGET = "multigravity-test:phase-c-$(Get-Random)"
 
 if (!(Test-Path $TEST_BASE)) {
     New-Item -ItemType Directory -Path $TEST_BASE -Force | Out-Null
@@ -23,6 +25,8 @@ if (!(Test-Path $TEST_BASE)) {
 # Source functions from multigravity.ps1
 . $MG_SCRIPT
 
+# Seed a baseline login: some tests require one to already exist.
+Set-GeminiCredential '{"token":{"access_token":"baseline"},"id_token_email":"baseline.user@example.test"}' | Out-Null
 $initialCred = Get-GeminiCredential
 
 function Assert-Condition($condition, $testName, $failMsg) {
@@ -285,11 +289,13 @@ $user = $env:USERPROFILE
             return $true
         }
 
-        # Setup Profile A and Profile B in real multigravity profiles
-        # We use sabbir06 and sabbir2002 (both have saved vaults)
-        $realBase = "C:\Users\Sabbir Ahmed\AntigravityProfiles"
-        $profA = "sabbir06"
-        $profB = "sabbir2002"
+        # Live test against two real profiles with saved logins: opt in with MULTIGRAVITY_LIVE_PROFILES="profA,profB".
+        if (!$env:MULTIGRAVITY_LIVE_PROFILES) {
+            Write-Host "  [SKIP] set MULTIGRAVITY_LIVE_PROFILES=profA,profB to run against real profiles" -ForegroundColor DarkGray
+            return $true
+        }
+        $realBase = "$env:USERPROFILE\AntigravityProfiles"
+        $profA, $profB = $env:MULTIGRAVITY_LIVE_PROFILES.Split(",")
 
         $credBefore = Get-GeminiCredential
 
@@ -336,9 +342,13 @@ $user = $env:USERPROFILE
             return $true
         }
 
-        $realBase = "C:\Users\Sabbir Ahmed\AntigravityProfiles"
-        $profA = "sabbir06"
-        $profB = "sabbir2002"
+        # Live test against two real profiles with saved logins: opt in with MULTIGRAVITY_LIVE_PROFILES="profA,profB".
+        if (!$env:MULTIGRAVITY_LIVE_PROFILES) {
+            Write-Host "  [SKIP] set MULTIGRAVITY_LIVE_PROFILES=profA,profB to run against real profiles" -ForegroundColor DarkGray
+            return $true
+        }
+        $realBase = "$env:USERPROFILE\AntigravityProfiles"
+        $profA, $profB = $env:MULTIGRAVITY_LIVE_PROFILES.Split(",")
 
         $credBefore = Get-GeminiCredential
 
@@ -655,6 +665,7 @@ Start-Sleep -Milliseconds 200
     if ($initialCred -and ($finalCred -ne $initialCred)) {
         Set-GeminiCredential $initialCred | Out-Null
     }
+    Remove-GeminiCredential | Out-Null
 }
 
 Write-Host "`n=================================================" -ForegroundColor Cyan
