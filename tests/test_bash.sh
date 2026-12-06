@@ -64,6 +64,20 @@ FAKE_AGY_MODE=sigint "$mg" agy p1 >/dev/null 2>&1
 [ "$(cat "$FAKE_KEYRING" 2>/dev/null)" = "$sys_cred" ]
 result $? "Ctrl+C during agy still restores the previous keyring login"
 
+# Copies keep settings but never the login. HOME is sandboxed for the shortcut files.
+printf 'keep' > "$MULTIGRAVITY_HOME/p1/settings-marker"
+keeps_settings_only() {
+  [ -f "$MULTIGRAVITY_HOME/$1/settings-marker" ] && [ ! -e "$MULTIGRAVITY_HOME/$1/.auth_vault" ]
+  result $? "$1 keeps settings but not the saved login"
+}
+HOME="$work/fakehome" "$mg" template save p1 tpl >/dev/null 2>&1
+keeps_settings_only .templates/tpl
+HOME="$work/fakehome" "$mg" clone p1 p1copy >/dev/null 2>&1
+keeps_settings_only p1copy
+cp "$MULTIGRAVITY_HOME/p1/.auth_vault" "$MULTIGRAVITY_HOME/.templates/tpl/"  # template from an older version
+HOME="$work/fakehome" "$mg" new fromtpl --from tpl >/dev/null 2>&1
+keeps_settings_only fromtpl
+
 # Saved tokens are owner-only (NTFS under Git Bash cannot show this).
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) echo "[SKIP] vault permissions (not observable on Windows)" ;;

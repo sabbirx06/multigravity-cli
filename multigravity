@@ -595,6 +595,13 @@ write_private() {
   chmod 600 "$1"
 }
 
+# A profile's own login. Copies (clone, template) must not inherit it.
+remove_profile_auth_files() {
+  rm -rf "$1/.auth_vault" "$1/.account" "$1/.designated_account" "$1/.auth_txn_backup" \
+    "$1/.gemini/antigravity-cli/antigravity-oauth-token" \
+    "$1/.gemini/antigravity-cli/jetski-standalone-oauth-token"
+}
+
 save_profile_vault() {
   local profile=$1
   local profile_path
@@ -997,6 +1004,7 @@ new_profile() {
     [ -d "$tpl_path" ] || abort "template '$from_tpl' not found. Run: multigravity template list"
     print_info "Creating profile '$profile' from template '$from_tpl'..."
     cp -R "$tpl_path" "$profile_path"
+    remove_profile_auth_files "$profile_path"  # templates saved by older versions still carry a login
   elif [ "$shared" = true ]; then
     create_shared_layout "$profile_path"
   else
@@ -1076,6 +1084,8 @@ clone_profile() {
 
   print_info "Cloning profile '$src' to '$dest'..."
   cp -R "$src_path" "$dest_path"
+  remove_profile_auth_files "$dest_path"
+  print_info "Note: '$dest' starts signed out; sign in on its first launch."
   create_shortcut "$dest"
 
   print_info "Successfully cloned '$src' to '$dest'"
@@ -1271,6 +1281,7 @@ template_cmd() {
       print_info "Saving '$profile' as template '$tpl_name'..."
       cp -R "$src_path" "$tpl_path"
       rm -f "$tpl_path/.shared"
+      remove_profile_auth_files "$tpl_path"
       print_info "Saved template '$tpl_name'"
       ;;
     list)
