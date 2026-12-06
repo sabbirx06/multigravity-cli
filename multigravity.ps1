@@ -1120,7 +1120,9 @@ function Invoke-LaunchIde {
     }
 
     Write-Host "Launching Antigravity IDE profile '$PROFILE'"
-    
+
+    # The script runs inside the caller's shell: restore its environment after spawning.
+    $prevEnv = @($env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA)
     $env:USERPROFILE = $PROFILE_DIR
     $env:APPDATA = "$PROFILE_DIR\AppData\Roaming"
     $env:LOCALAPPDATA = "$PROFILE_DIR\AppData\Local"
@@ -1132,8 +1134,12 @@ function Invoke-LaunchIde {
         $launchArgs += $ArgsToForward
     }
 
-    Prepare-ProfileVault $PROFILE
-    Start-Process -FilePath $ideExec -ArgumentList $launchArgs
+    try {
+        Prepare-ProfileVault $PROFILE
+        Start-Process -FilePath $ideExec -ArgumentList $launchArgs
+    } finally {
+        $env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA = $prevEnv
+    }
 }
 
 function Invoke-LaunchApp {
@@ -1152,7 +1158,8 @@ function Invoke-LaunchApp {
     }
 
     Write-Host "Launching Antigravity 2.0 app profile '$PROFILE'"
-    
+
+    $prevEnv = @($env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA)
     $env:USERPROFILE = $PROFILE_DIR
     $env:APPDATA = "$PROFILE_DIR\AppData\Roaming"
     $env:LOCALAPPDATA = "$PROFILE_DIR\AppData\Local"
@@ -1164,8 +1171,12 @@ function Invoke-LaunchApp {
         $launchArgs += $ArgsToForward
     }
 
-    Prepare-ProfileVault $PROFILE
-    Start-Process -FilePath $appExec -ArgumentList $launchArgs
+    try {
+        Prepare-ProfileVault $PROFILE
+        Start-Process -FilePath $appExec -ArgumentList $launchArgs
+    } finally {
+        $env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA = $prevEnv
+    }
 }
 
 function Invoke-LaunchAgy {

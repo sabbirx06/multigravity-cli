@@ -35,6 +35,27 @@ try {
     Invoke-Mg auth bind probe bound@example.test | Out-Null
     $marker = "$testHome\probe\.designated_account"
     Assert-Check ((Test-Path $marker) -and (Get-Content $marker -Raw).Trim() -eq "bound@example.test") "positional 'auth bind <profile> <email>' still binds"
+
+    # IDE/app launches must not leave the caller's shell pointing at the profile.
+    $launchProbe = Join-Path $testHome "launch_probe.ps1"
+    Set-Content -Path $launchProbe -Encoding UTF8 -Value @"
+. '$mgScript' help *> `$null
+function Prepare-ProfileVault {}
+function Start-Process { `$script:spawnedHome = `$env:USERPROFILE }
+`$before = `$env:USERPROFILE
+foreach (`$launcher in 'Invoke-LaunchIde', 'Invoke-LaunchApp') {
+    `$script:spawnedHome = `$null
+    & `$launcher probe @()
+    "`$launcher spawned=`$(`$script:spawnedHome -eq '$testHome\probe') restored=`$(`$env:USERPROFILE -eq `$before)"
+}
+"@
+    $env:MULTIGRAVITY_IDE = $psExe
+    $env:MULTIGRAVITY_APP = $psExe
+    $out = & $psExe -NoProfile -File $launchProbe 2>&1 | Out-String
+    Remove-Item Env:\MULTIGRAVITY_IDE, Env:\MULTIGRAVITY_APP
+    foreach ($launcher in "Invoke-LaunchIde", "Invoke-LaunchApp") {
+        Assert-Check ($out -match "$launcher spawned=True restored=True") "$launcher spawns with the profile environment and restores the caller's"
+    }
 }
 finally {
     Remove-Item -Path $testHome -Recurse -Force -ErrorAction SilentlyContinue
