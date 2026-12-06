@@ -556,6 +556,7 @@ gemini_cred_delete() {
   esac
 }
 
+# Same lookup order as the Windows version: id_token_email, email, then the id_token claims.
 extract_email_from_token() {
   local json_str="$1"
   [ -z "$json_str" ] && return 0
@@ -563,25 +564,35 @@ extract_email_from_token() {
     python3 -c "import sys, json, base64;
 try:
   data = json.loads(sys.argv[1])
+  email = data.get('id_token_email') or data.get('email') or ''
   tok = data.get('id_token', '')
-  if tok:
+  if not email and tok:
     parts = tok.split('.')
     if len(parts) >= 2:
       p = parts[1].replace('-', '+').replace('_', '/')
       p += '=' * (-len(p) % 4)
       claims = json.loads(base64.b64decode(p).decode('utf-8'))
-      print(claims.get('email', ''))
+      email = claims.get('email', '')
+  print(email)
 except: pass" "$json_str" 2>/dev/null || true
   elif command -v node >/dev/null 2>&1; then
     node -e "try {
       const data = JSON.parse(process.argv[1]);
-      if (data && data.id_token) {
+      let email = (data && (data.id_token_email || data.email)) || '';
+      if (!email && data && data.id_token) {
         const payload = data.id_token.split('.')[1];
         const json = Buffer.from(payload, 'base64').toString('utf8');
-        console.log(JSON.parse(json).email || '');
+        email = JSON.parse(json).email || '';
       }
+      console.log(email);
     } catch(e) {}" "$json_str" 2>/dev/null || true
   fi
+}
+
+# Login tokens get owner-only permissions; the default umask leaves new files world-readable.
+write_private() {
+  (umask 077 && printf '%s' "$2" > "$1")
+  chmod 600 "$1"
 }
 
 save_profile_vault() {
@@ -593,7 +604,7 @@ save_profile_vault() {
   local current
   current="$(gemini_cred_read)"
   if [ -n "$current" ]; then
-    printf '%s' "$current" > "$profile_path/.auth_vault"
+    write_private "$profile_path/.auth_vault" "$current"
     local email
     email="$(extract_email_from_token "$current")"
     if [ -n "$email" ]; then
@@ -603,8 +614,9 @@ save_profile_vault() {
       print_info "  [auth] Saved session for profile '$profile'"
     fi
   else
-    rm -f "$profile_path/.auth_vault" "$profile_path/.account"
-    print_info "  [auth] Session cleared for profile '$profile'"
+    # An empty keyring is not proof of logout (keyring locked, unavailable or cleared by
+    # another app): keep the saved session. 'multigravity auth clear' removes it on purpose.
+    print_info "  [auth] No active session in the system keyring. Keeping the saved session for profile '$profile'."
   fi
 }
 
@@ -616,7 +628,7 @@ prepare_profile_vault() {
   local current_sys
   current_sys="$(gemini_cred_read)"
   if [ -n "$current_sys" ] && [ ! -f "$BASE/.system_auth_vault" ]; then
-    printf '%s' "$current_sys" > "$BASE/.system_auth_vault"
+    write_private "$BASE/.system_auth_vault" "$current_sys"
   fi
 
   local vault_file="$profile_path/.auth_vault"
@@ -653,7 +665,7 @@ auth_cmd() {
       local current
       current="$(gemini_cred_read)"
       [ -n "$current" ] || { print_info "No active Antigravity session found in system keyring."; return 0; }
-      printf '%s' "$current" > "$profile_path/.auth_vault"
+      write_private "$profile_path/.auth_vault" "$current"
       local email
       email="$(extract_email_from_token "$current")"
       if [ -n "$email" ]; then
@@ -765,6 +777,10 @@ launch_agy() {
 
   prepare_profile_vault "$profile"
 
+  # Ctrl+C also reaches this script: keep running so the session is saved and the
+  # previous keyring login restored, instead of leaving this profile's login active.
+  trap ':' INT
+
   local exit_code=0
   case "$(platform)" in
     darwin)
@@ -780,6 +796,7 @@ launch_agy() {
       ;;
   esac
 
+  trap - INT
   save_profile_vault "$profile"
 
   if [ -n "$prev_cred" ]; then
