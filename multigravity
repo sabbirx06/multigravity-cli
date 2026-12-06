@@ -1334,7 +1334,7 @@ import_profile() {
 }
 
 update_cli() {
-  local script_url="https://raw.githubusercontent.com/sujitagarwal/multigravity-cli/main/multigravity"
+  local script_url="https://raw.githubusercontent.com/sabbirx06/multigravity-cli/main/multigravity"
   local target
   target="$(script_path)"
 

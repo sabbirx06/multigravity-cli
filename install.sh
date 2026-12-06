@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-REPO="sujitagarwal/multigravity-cli"
+REPO="sabbirx06/multigravity-cli"
 BRANCH="main"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH"
 INSTALL_DIR="/usr/local/bin"
