@@ -89,6 +89,19 @@ foreach (`$launcher in 'Invoke-LaunchIde', 'Invoke-LaunchApp') {
     "y" | & $psExe -NoProfile -File $mgScript delete copy 2>&1 | Out-Null
     Assert-Check (!(Test-Path "$testHome\copy") -and !(Get-Registry).PSObject.Properties["copy"]) "delete removes the central registry entry"
     $env:APPDATA = $realAppData
+
+    # A conflicted profile still owns its accounts: an unbound profile must not claim them.
+    New-Item -ItemType Directory -Path "$testHome\conflicted", "$testHome\unbound" -Force | Out-Null
+    Invoke-Mg auth bind conflicted central@example.test | Out-Null
+    Set-Content -Path "$testHome\conflicted\.designated_account" -Value "marker@example.test" -NoNewline
+    $guardProbe = Join-Path $testHome "guard_probe.ps1"
+    Set-Content -Path $guardProbe -Encoding UTF8 -Value @"
+. '$mgScript' help *> `$null
+function Get-GeminiCredential { '{"token":{"access_token":"x"},"id_token_email":"central@example.test"}' }
+Save-ProfileVault unbound 2>&1 | Out-String
+"@
+    $out = & $psExe -NoProfile -File $guardProbe 2>&1 | Out-String
+    Assert-Check ($out -match "CROSS-PROFILE BINDING BLOCKED" -and !(Test-Path "$testHome\unbound\.auth_vault")) "unbound profile cannot claim an account owned by a conflicted profile"
 }
 finally {
     Remove-Item -Path $testHome -Recurse -Force -ErrorAction SilentlyContinue

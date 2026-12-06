@@ -325,8 +325,10 @@ function Find-ProfileByDesignatedAccount {
         $profiles = Get-ChildItem -Directory -Path $BASE | Where-Object { $_.PSIsContainer -and $_.Name -ne ".templates" }
         foreach ($p in $profiles) {
             $des = Get-DesignatedAccount $p.Name
-            if ($des -and $des -notlike "__CONFLICT__:*") {
-                if ($des.Trim().ToLowerInvariant() -eq $clean) {
+            # A conflicted profile ("__CONFLICT__|marker|central") claims both accounts.
+            $claimed = if ($des -like "__CONFLICT__*") { $des.Split("|")[1..2] } else { @($des) }
+            foreach ($c in $claimed) {
+                if ($c -and $c.Trim().ToLowerInvariant() -eq $clean) {
                     return $p.Name
                 }
             }
