@@ -967,6 +967,10 @@ function Invoke-AuthCmd {
             }
             Validate-Name $name
             $profileDir = "$BASE\$name"
+            if (!(Test-Path $profileDir)) {
+                Write-Error "Error: profile '$name' does not exist"
+                exit 1
+            }
             if (Test-Path "$profileDir\.auth_vault") { Remove-Item "$profileDir\.auth_vault" -Force }
             if (Test-Path "$profileDir\.account") { Remove-Item "$profileDir\.account" -Force }
             $cliDir = "$profileDir\.gemini\antigravity-cli"
@@ -1115,6 +1119,7 @@ function Invoke-CreateSharedProfile {
 
 function Invoke-LaunchIde {
     param($PROFILE, $ArgsToForward)
+    Validate-Name $PROFILE
     $PROFILE_DIR = "$BASE\$PROFILE"
 
     if (!(Test-Path $PROFILE_DIR)) {
@@ -1157,6 +1162,7 @@ function Invoke-LaunchIde {
 
 function Invoke-LaunchApp {
     param($PROFILE, $ArgsToForward)
+    Validate-Name $PROFILE
     $PROFILE_DIR = "$BASE\$PROFILE"
 
     if (!(Test-Path $PROFILE_DIR)) {
@@ -1194,6 +1200,7 @@ function Invoke-LaunchApp {
 
 function Invoke-LaunchAgy {
     param($PROFILE, $ArgsToForward)
+    Validate-Name $PROFILE
     $PROFILE_DIR = "$BASE\$PROFILE"
 
     if (!(Test-Path $PROFILE_DIR)) {

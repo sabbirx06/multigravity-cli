@@ -102,6 +102,14 @@ Save-ProfileVault unbound 2>&1 | Out-String
 "@
     $out = & $psExe -NoProfile -File $guardProbe 2>&1 | Out-String
     Assert-Check ($out -match "CROSS-PROFILE BINDING BLOCKED" -and !(Test-Path "$testHome\unbound\.auth_vault")) "unbound profile cannot claim an account owned by a conflicted profile"
+
+    # Launch paths validate the profile name; auth clear rejects unknown profiles.
+    foreach ($launch in @(@("..\outside"), @("app", "..\outside"), @("agy", "..\outside"))) {
+        $out = Invoke-Mg @launch
+        Assert-Check ($out -match "must start with alphanumeric") "'multigravity $($launch -join ' ')' is rejected by name validation"
+    }
+    $out = Invoke-Mg auth clear nosuch
+    Assert-Check ($out -match "does not exist" -and $out -notmatch "Cleared") "'auth clear' rejects a profile that does not exist"
 }
 finally {
     Remove-Item -Path $testHome -Recurse -Force -ErrorAction SilentlyContinue
