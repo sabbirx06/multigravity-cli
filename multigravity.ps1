@@ -1763,17 +1763,14 @@ function Invoke-StatusProfiles {
     $dirs = Get-ChildItem -Directory -Path $BASE -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -ne ".templates" }
 
+    # Launches pass --user-data-dir inside the profile folder, so match on the folder path.
+    $cmdLines = @(Get-Process -Name "Antigravity", "Antigravity IDE", "agy" -ErrorAction SilentlyContinue | ForEach-Object {
+        (Get-CimInstance Win32_Process -Filter "ProcessId = $($_.Id)" -ErrorAction SilentlyContinue).CommandLine
+    } | Where-Object { $_ })
+
     foreach ($d in $dirs) {
-        $running = "no"
-        $procs = Get-Process -Name "Antigravity", "Antigravity IDE", "agy" -ErrorAction SilentlyContinue
-        if ($procs) {
-            foreach ($proc in $procs) {
-                try {
-                    $cl = (Get-CimInstance Win32_Process -Filter "ProcessId = $($proc.Id)" -ErrorAction SilentlyContinue).CommandLine
-                    if ($cl -and $cl -like "*$($d.Name)*") { $running = "yes"; break }
-                } catch {}
-            }
-        }
+        $profilePath = "$($d.FullName)\"
+        $running = if (@($cmdLines | Where-Object { $_.IndexOf($profilePath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count) { "yes" } else { "no" }
 
         $ptype    = if (Test-Path "$($d.FullName)\.shared") { "shared" } else { "full" }
         $lastUsed = $d.LastWriteTime.ToString("yyyy-MM-dd HH:mm")

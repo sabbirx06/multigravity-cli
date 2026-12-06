@@ -110,6 +110,19 @@ Save-ProfileVault unbound 2>&1 | Out-String
     }
     $out = Invoke-Mg auth clear nosuch
     Assert-Check ($out -match "does not exist" -and $out -notmatch "Cleared") "'auth clear' rejects a profile that does not exist"
+
+    # status: a running 'work2' must not mark 'work' as running.
+    New-Item -ItemType Directory -Path "$testHome\work", "$testHome\work2" -Force | Out-Null
+    $statusProbe = Join-Path $testHome "status_probe.ps1"
+    Set-Content -Path $statusProbe -Encoding UTF8 -Value @"
+. '$mgScript' help *> `$null
+function Get-Process { [pscustomobject]@{ Id = 4242 } }
+function Get-CimInstance { [pscustomobject]@{ CommandLine = 'ide.exe --user-data-dir "$testHome\work2\AppData\Roaming\Antigravity IDE"' } }
+function Get-FolderSize { "0 B" }
+Invoke-StatusProfiles *>&1 | Out-String -Width 300
+"@
+    $out = & $psExe -NoProfile -File $statusProbe 2>&1 | Out-String -Width 300
+    Assert-Check (($out -split "`n" | Where-Object { $_ -match "^work\s" }) -match "\sno\s" -and ($out -split "`n" | Where-Object { $_ -match "^work2\s" }) -notmatch "\sno\s") "status matches running profiles by folder path, not name substring"
 }
 finally {
     Remove-Item -Path $testHome -Recurse -Force -ErrorAction SilentlyContinue
