@@ -12,14 +12,17 @@ from pathlib import Path
 ROTATE = Path(__file__).resolve().parent.parent / "extras" / "hermes" / "agy-rotate.cmd"
 
 FAKE_AGY = r'''
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 gem = Path(os.environ["USERPROFILE"]) / ".gemini" / "antigravity-cli"
 token = json.loads((gem / "jetski-standalone-oauth-token").read_text())
 print(token["id_token_email"], os.environ.get("SSH_CONNECTION"), sys.stdin.readline().strip(), sys.argv[1:])
+sys.stdout.flush()
 if os.environ.get("FAKE_AGY_LOG"):
     (gem / "log").mkdir(exist_ok=True)
     (gem / "log" / f"cli-{os.getpid()}.log").write_text(os.environ["FAKE_AGY_LOG"])
+if os.environ.get("FAKE_AGY_HANG"):
+    time.sleep(60)  # a stream-json worker stays up until hermes kills it
 '''
 
 
@@ -34,24 +37,40 @@ class AgyRotateTest(unittest.TestCase):
         (self.work / "fake_agy.py").write_text(FAKE_AGY)
         (self.work / "fake_agy.cmd").write_text(f'@"{sys.executable}" -I "{self.work / "fake_agy.py"}" %*\n')
         self.tmp = self.work / "tmp"
-        # The plugin's private home: its token is a hard link to the hermes profile's real file.
-        self.home = self.tmp / "hermes_agy_x" / "home"
-        gem = self.home / ".gemini" / "antigravity-cli"
-        gem.mkdir(parents=True)
+        self.tmp.mkdir()
         self.source = self.work / "hermes-token"
         self.source.write_text('{"id_token_email":"hermes@example.test"}')
-        os.link(self.source, gem / "jetski-standalone-oauth-token")
 
     def tearDown(self):
         subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(self.work)], capture_output=True)
 
+    def new_home(self):
+        """A fresh private home, as hermes makes per client (one per retry): token hard-linked to hermes006's."""
+        home = Path(tempfile.mkdtemp(prefix="hermes_agy_", dir=self.tmp)) / "home"
+        gem = home / ".gemini" / "antigravity-cli"
+        gem.mkdir(parents=True)
+        os.link(self.source, gem / "jetski-standalone-oauth-token")
+        return home
+
+    def env(self, home, log="", hang=""):
+        return dict(os.environ, AGY_ROTATE_PROFILES="p1, p2,p3", AGY_ROTATE_AGY=str(self.work / "fake_agy.cmd"),
+                    AGY_ROTATE_PYTHON=sys.executable, MULTIGRAVITY_HOME=str(self.base), FAKE_AGY_LOG=log,
+                    FAKE_AGY_HANG=hang, TEMP=str(self.tmp), TMP=str(self.tmp), USERPROFILE=str(home), HOME=str(home))
+
     def run_rotate(self, log="", home=None):
-        env = dict(os.environ, AGY_ROTATE_PROFILES="p1, p2,p3", AGY_ROTATE_AGY=str(self.work / "fake_agy.cmd"),
-                   AGY_ROTATE_PYTHON=sys.executable, MULTIGRAVITY_HOME=str(self.base), FAKE_AGY_LOG=log,
-                   TEMP=str(self.tmp), TMP=str(self.tmp), USERPROFILE=str(home or self.home), HOME=str(home or self.home))
-        out = subprocess.run([str(ROTATE), "--model", "m"], input="hello\n", capture_output=True, text=True, env=env)
+        out = subprocess.run([str(ROTATE), "--model", "m"], input="hello\n", capture_output=True, text=True,
+                             env=self.env(home or self.new_home(), log))
         self.assertEqual(out.returncode, 0, out.stderr)
         return out.stdout
+
+    def run_killed(self, log):
+        """agy logs a quota error and hangs; hermes' watchdog then kills the whole tree."""
+        proc = subprocess.Popen([str(ROTATE)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                env=self.env(self.new_home(), log, hang="1"))
+        proc.stdout.readline()  # agy is running
+        time.sleep(1.3)  # the plugin's watchdog waits 1 s, then polls every 0.3 s
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        proc.wait()
 
     def state(self):
         return json.loads((self.base / ".agy_rotate_state.json").read_text())
@@ -62,7 +81,7 @@ class AgyRotateTest(unittest.TestCase):
         self.assertEqual(self.source.read_text(), '{"id_token_email":"hermes@example.test"}', "hard-link source changed")
 
     def test_quota_error_rests_profile_until_reset(self):
-        self.run_rotate(log="E RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h0m0s.")
+        self.run_killed("E RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h0m0s.")
         self.assertIn("p2@example.test", self.run_rotate())
         self.assertAlmostEqual(self.state()["p1"], time.time() + 7200, delta=60)
 

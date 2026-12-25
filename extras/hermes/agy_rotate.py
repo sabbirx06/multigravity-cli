@@ -7,9 +7,10 @@ pointing that at agy-rotate.cmd makes every hermes worker pick an account here:
   AGY_ROTATE_AGY       real agy binary (default: agy on PATH)
   MULTIGRAVITY_HOME    profile folder (default: ~/AntigravityProfiles)
 
-The plugin's quota watchdog kills agy (and this script) the moment a quota
-error shows in agy's log, so a failure is recorded at the *next* launch: the
-log of the previous run is checked and that profile rests until its reset.
+Hermes retries a failed request with a new client and a new temp home, and its
+quota watchdog kills agy together with this script as soon as agy logs a quota
+error. So agy's log is watched while it runs, and a profile that hits its limit
+is marked in a shared state file at once, resting until its reset.
 """
 import json
 import os
@@ -18,11 +19,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 TOKEN_NAMES = ("jetski-standalone-oauth-token", "antigravity-oauth-token")
-MARKER = ".agy_rotate_last"
 INELIGIBLE_REST = 3600  # needs a browser verification; retry hourly
 UNKNOWN_REST = 3600
 
@@ -42,13 +43,13 @@ def load_state(path: Path) -> dict:
 
 
 def write_atomic(path: Path, data: bytes) -> None:
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_bytes(data)
     os.replace(tmp, path)  # replaces the name only, so a hard link's other file is untouched
 
 
-def rest_until(log_text: str, log_mtime: float) -> float | None:
-    """When a profile that wrote this agy log may be tried again, or None if it did not fail."""
+def rest_until(log_text: str) -> float | None:
+    """When a profile whose agy logged this may be tried again, or None if it did not fail."""
     if re.search(r"not eligible|Account ineligible", log_text):
         return time.time() + INELIGIBLE_REST
     # Only this account's own limit; agy retries a busy-server 429 by itself.
@@ -57,25 +58,40 @@ def rest_until(log_text: str, log_mtime: float) -> float | None:
     m = re.search(r"Resets in (?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", log_text)
     if m and any(m.groups()):
         h, mi, s = (int(g or 0) for g in m.groups())
-        return log_mtime + h * 3600 + mi * 60 + s
+        return time.time() + h * 3600 + mi * 60 + s
     return time.time() + UNKNOWN_REST
 
 
-def record_last_failure(gemini_dir: Path, state: dict) -> str | None:
-    """Mark the previous run's profile as resting if its log shows a quota or eligibility error."""
-    try:
-        last = json.loads((gemini_dir / MARKER).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+class LogWatch:
+    """Reads only what agy appends to its logs since launch."""
+
+    def __init__(self, log_dir: Path, started: float):
+        self.log_dir, self.started, self.offsets = log_dir, started, {}
+
+    def scan(self) -> float | None:
+        for log in self.log_dir.glob("cli-*.log"):
+            try:
+                if log.stat().st_mtime < self.started - 2:
+                    continue
+                with open(log, "rb") as f:
+                    f.seek(max(0, self.offsets.get(log, 0) - 512))  # overlap: a line may have been half-written
+                    chunk = f.read()
+                    self.offsets[log] = f.tell()
+            except OSError:
+                continue
+            until = rest_until(chunk.decode("utf-8", "ignore"))
+            if until:
+                return until
         return None
-    for log in (gemini_dir / "log").glob("cli-*.log"):
-        mtime = log.stat().st_mtime
-        if mtime < last["started"] - 2:
-            continue
-        until = rest_until(log.read_text(encoding="utf-8", errors="ignore"), mtime)
-        if until:
-            state[last["profile"]] = max(until, state.get(last["profile"], 0))
-            return last["profile"]
-    return None
+
+
+def mark_resting(state_path: Path, profile: str, until: float) -> None:
+    # shortcut: read-modify-write without a lock; two marks at the same instant can drop one, re-learned on its next failure.
+    state = load_state(state_path)
+    state[profile] = max(until, state.get(profile, 0))
+    write_atomic(state_path, json.dumps(state, indent=2).encode())
+    with open(state_path.with_name(".agy_rotate.log"), "a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {profile} resting until {time.strftime('%m-%d %H:%M', time.localtime(until))}\n")
 
 
 def pick(names: list[str], state: dict, base: Path) -> str | None:
@@ -111,27 +127,34 @@ def main(argv: list[str]) -> int:
     gemini_dir.mkdir(parents=True, exist_ok=True)
 
     state_path = base / ".agy_rotate_state.json"
-    # shortcut: two workers failing at the same instant can drop one mark; it is re-learned on its next failure.
-    state = load_state(state_path)
-    failed = record_last_failure(gemini_dir, state)
-    profile = pick(names, state, base)
+    profile = pick(names, load_state(state_path), base)
     if not profile:
         print(f"agy-rotate: none of {', '.join(names)} has a saved login in {base}", file=sys.stderr)
         return 2
-    write_atomic(state_path, json.dumps(state, indent=2).encode())
-
     vault = (base / profile / ".auth_vault").read_bytes()
     for name in TOKEN_NAMES:
         write_atomic(gemini_dir / name, vault)
-    write_atomic(gemini_dir / MARKER, json.dumps({"profile": profile, "started": time.time()}).encode())
     with open(base / ".agy_rotate.log", "a", encoding="utf-8") as f:
-        rested = f" ({failed} resting until {time.strftime('%m-%d %H:%M', time.localtime(state[failed]))})" if failed else ""
-        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} using {profile}{rested}\n")
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} using {profile}\n")
 
     env["SSH_CONNECTION"] = "127.0.0.1 0 127.0.0.1 0"  # agy then reads the token file, not the shared Windows login
+    watch = LogWatch(gemini_dir / "log", time.time())
+    done = threading.Event()
+
+    def watcher() -> None:
+        # Poll faster than the plugin's watchdog (0.3 s), which kills this process too.
+        while not done.wait(0.05):
+            if until := watch.scan():
+                mark_resting(state_path, profile, until)
+                return
+
+    threading.Thread(target=watcher, daemon=True).start()
     try:
         return subprocess.call([agy, *argv], env=env)
     finally:
+        done.set()
+        if until := watch.scan():  # agy exited by itself (e.g. ineligible) before the next poll
+            mark_resting(state_path, profile, until)
         if scratch:
             shutil.rmtree(scratch, ignore_errors=True)
 
