@@ -241,6 +241,19 @@ agy() {
 
 Now `agy work` starts the isolated `work` profile in your terminal, while normal commands like `agy --help` or `agy -c` work as usual.
 
+### Rotating accounts for Hermes (Windows)
+
+`extras/hermes/agy-rotate.cmd` lets the Hermes `antigravity-oauth` plugin use several profiles. Each time Hermes starts agy, it picks the first listed profile that hasn't hit its limit and leaves the shared Windows login alone. A profile that hits its quota, or needs account verification, is skipped until its reset. Add this to Hermes' `.env` and restart the gateway:
+
+```ini
+ANTIGRAVITY_COMMAND=C:\path\to\multigravity-cli\extras\hermes\agy-rotate.cmd
+AGY_ROTATE_PROFILES=work,personal
+# Python 3.10+ to run it (default: python on PATH)
+AGY_ROTATE_PYTHON=C:\path\to\python.exe
+```
+
+Each pick is logged in `AntigravityProfiles\.agy_rotate.log`.
+
 ---
 
 ## Environment Configuration
